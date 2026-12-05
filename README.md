@@ -100,7 +100,8 @@ et reprennent au prochain passage du déclencheur.
 
 Les e-mails, créations de membres et réglages passent par l'API ; ne modifiez le Sheet à la main que pour dépanner.
 La suppression d'un membre n'existe pas (on le **désactive**) afin de conserver l'historique des statistiques.
-Les dates sont stockées en texte (`aaaa-mm-jj`, `hh:mm`) ; les colonnes sont déjà au format texte par `setup()`.
+Les dates et heures sont normalisées par l'API à la lecture (`aaaa-mm-jj`, `hh:mm`), même si Google Sheets les
+interprète comme des valeurs de date.
 
 ## Structure
 
