@@ -100,6 +100,7 @@ et reprennent au prochain passage du déclencheur.
 
 Les e-mails, créations de membres et réglages passent par l'API ; ne modifiez le Sheet à la main que pour dépanner.
 La suppression d'un membre n'existe pas (on le **désactive**) afin de conserver l'historique des statistiques.
+Une adresse e-mail ne peut être associée qu'à un seul membre (comparaison sans tenir compte de la casse).
 Les dates et heures sont normalisées par l'API à la lecture (`aaaa-mm-jj`, `hh:mm`), même si Google Sheets les
 interprète comme des valeurs de date.
 

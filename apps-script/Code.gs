@@ -654,6 +654,9 @@ function actMemberSave_(req, user) {
       fail_('interdit', 'Vous ne pouvez pas modifier votre propre rôle ni vous désactiver.');
     }
   }
+  if (email && all.some(x => (!m || x.id !== m.id) && String(x.email || '').trim().toLowerCase() === email)) {
+    fail_('email_pris', 'Cette adresse e-mail est déjà associée à un membre.');
+  }
   let ident = clean_(d.identifiant, 30).toLowerCase();
   if (!ident) {
     const base = (slug_(prenom) + '.' + slug_(nom)).slice(0, 26);
