@@ -927,14 +927,19 @@ function mailLayout_(cfg, intro, details, cta) {
   return '<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#1c2536">' +
     '<div style="background:#17458f;color:#fff;padding:16px 20px;border-radius:10px 10px 0 0;font-size:18px;font-weight:700">' + esc_(cfg.CLUB_NOM) + '</div>' +
     '<div style="border:1px solid #dde3ee;border-top:0;padding:20px;border-radius:0 0 10px 10px">' + intro + details + lien +
-    '<p style="color:#6b778c;font-size:12px;margin-top:24px">Message automatique de RotaryConnect.</p></div></div>';
+    '<p style="color:#6b778c;font-size:12px;margin-top:24px">Message automatique de RotaryConnect. Ne pas répondre.</p></div></div>';
 }
 
 function meetingDetails_(m) {
   return '<div style="background:#f4f7fc;border-left:4px solid #f7a81b;padding:12px 16px;margin:16px 0;border-radius:4px">' +
     '<strong>' + esc_(m.titre) + '</strong><br>' +
     esc_(dateFr_(m.date)) + ' à ' + esc_(heureFr_(m.heure)) +
-    (m.lieu ? '<br>' + esc_(m.lieu) : '') + '</div>';
+    (m.lieu ? '<br>' + esc_(m.lieu) : '') +
+    (m.description ? '<br><br><strong>Description :</strong><br>' + esc_(m.description) : '') + '</div>';
+}
+
+function meetingDescriptionText_(m) {
+  return m.description ? '\n\nDescription :\n' + m.description : '';
 }
 
 function activeMembersWithEmail_() {
@@ -945,7 +950,7 @@ function mailMeeting_(m, kind) {
   const cfg = getConfig_();
   const titres = { nouvelle: 'Nouvelle réunion', modifiee: 'Réunion modifiée', annulee: 'Réunion annulée' };
   const phrases = {
-    nouvelle: 'Une nouvelle réunion vient d\'être programmée. Merci de confirmer votre présence.',
+    nouvelle: 'Une nouvelle réunion vient d\'être programmée. Merci de confirmer votre présence en vous connectant à l\'application RotaryConnect.',
     modifiee: 'Les informations de cette réunion ont changé. Merci de vérifier votre réponse.',
     annulee: 'Cette réunion est annulée.'
   };
@@ -953,7 +958,7 @@ function mailMeeting_(m, kind) {
   activeMembersWithEmail_().forEach(x => {
     const intro = '<p>Bonjour ' + esc_(x.prenom) + ',</p><p>' + phrases[kind] + '</p>';
     const subject = '[' + cfg.CLUB_NOM + '] ' + titres[kind] + ' : ' + m.titre + ' – ' + dateFr_(m.date);
-    const text = 'Bonjour ' + x.prenom + ',\n' + phrases[kind] + '\n' + m.titre + ' – ' + dateFr_(m.date) + ' à ' + heureFr_(m.heure) + (cfg.URL_APP ? '\n' + cfg.URL_APP : '');
+    const text = 'Bonjour ' + x.prenom + ',\n' + phrases[kind] + '\n' + m.titre + ' – ' + dateFr_(m.date) + ' à ' + heureFr_(m.heure) + meetingDescriptionText_(m) + (cfg.URL_APP ? '\n' + cfg.URL_APP : '');
     if (sendMail_(x.email, subject, mailLayout_(cfg, intro, meetingDetails_(m), kind === 'annulee' ? 'Ouvrir RotaryConnect' : 'Répondre'), text)) n++;
   });
   return n;
@@ -977,7 +982,7 @@ function libelleDelai_(jours) {
 function mailRelance_(x, m, jours, cfg) {
   const intro = '<p>Bonjour ' + esc_(x.prenom) + ',</p><p>Vous n\'avez pas encore indiqué si vous serez présent(e) à la réunion ' +
     esc_(libelleDelai_(jours)) + '. Merci de répondre en un clic :</p>';
-  const text = 'Bonjour ' + x.prenom + ',\nMerci de confirmer votre présence : ' + m.titre + ' – ' + dateFr_(m.date) + ' à ' + heureFr_(m.heure) + (cfg.URL_APP ? '\n' + cfg.URL_APP : '');
+  const text = 'Bonjour ' + x.prenom + ',\nMerci de confirmer votre présence : ' + m.titre + ' – ' + dateFr_(m.date) + ' à ' + heureFr_(m.heure) + meetingDescriptionText_(m) + (cfg.URL_APP ? '\n' + cfg.URL_APP : '');
   return sendMail_(x.email, '[' + cfg.CLUB_NOM + '] Rappel : confirmez votre présence – ' + m.titre, mailLayout_(cfg, intro, meetingDetails_(m), 'Confirmer ma présence'), text);
 }
 
