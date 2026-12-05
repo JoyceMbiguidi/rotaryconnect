@@ -20,6 +20,59 @@
     del: k => { try { localStorage.removeItem(k); } catch (e) { /* ignore */ } }
   };
 
+  let bridgeFrame = null;
+  let bridgeReady = null;
+  let bridgeReadyResolve = null;
+  let bridgeRequestId = 0;
+  const bridgeRequests = new Map();
+
+  window.addEventListener('message', event => {
+    if (!bridgeFrame || event.source !== bridgeFrame.contentWindow) return;
+    const message = event.data;
+    if (!message || message.app !== 'rotaryconnect') return;
+    if (message.type === 'ready') {
+      if (bridgeReadyResolve) bridgeReadyResolve(bridgeFrame);
+      bridgeReadyResolve = null;
+      return;
+    }
+    const request = bridgeRequests.get(message.id);
+    if (!request) return;
+    bridgeRequests.delete(message.id);
+    clearTimeout(request.timer);
+    if (message.type === 'result') request.resolve(message.result);
+    else request.reject(new Error('La passerelle Apps Script a échoué.'));
+  });
+
+  function getBridge() {
+    if (bridgeReady) return bridgeReady;
+    const frame = document.createElement('iframe');
+    frame.title = 'Connexion sécurisée à RotaryConnect';
+    frame.hidden = true;
+    frame.src = CFG.API_URL + '?bridge=1';
+    bridgeFrame = frame;
+    bridgeReady = new Promise((resolve, reject) => {
+      let timer;
+      const fail = error => {
+        clearTimeout(timer);
+        frame.remove();
+        if (bridgeFrame === frame) {
+          bridgeFrame = null;
+          bridgeReady = null;
+          bridgeReadyResolve = null;
+        }
+        reject(error);
+      };
+      bridgeReadyResolve = value => {
+        clearTimeout(timer);
+        resolve(value);
+      };
+      timer = setTimeout(() => fail(new Error('Délai de connexion Apps Script dépassé.')), 20000);
+      frame.addEventListener('error', () => fail(new Error('Impossible de charger la passerelle Apps Script.')), { once: true });
+    });
+    document.body.appendChild(frame);
+    return bridgeReady;
+  }
+
   let runtimePromise = null;
   function demoRuntime() {
     if (!runtimePromise) {
@@ -35,19 +88,22 @@
   }
 
   async function callRemote(body) {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 30000);
-    try {
-      const res = await fetch(CFG.API_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(body),
-        signal: ctrl.signal
-      });
-      return await res.json();
-    } finally {
-      clearTimeout(timer);
-    }
+    const frame = await getBridge();
+    const id = ++bridgeRequestId;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        bridgeRequests.delete(id);
+        reject(new Error('Délai de réponse Apps Script dépassé.'));
+      }, 30000);
+      bridgeRequests.set(id, { resolve: resolve, reject: reject, timer: timer });
+      try {
+        frame.contentWindow.postMessage({ app: 'rotaryconnect', type: 'call', id: id, payload: body }, '*');
+      } catch (error) {
+        clearTimeout(timer);
+        bridgeRequests.delete(id);
+        reject(error);
+      }
+    });
   }
 
   async function call(action, params) {

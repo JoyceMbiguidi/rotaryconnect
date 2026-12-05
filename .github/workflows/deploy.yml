@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: deploy-${{ github.ref }}
+  group: rotaryconnect-deploy
   cancel-in-progress: false
 
 jobs:
@@ -40,6 +40,12 @@ jobs:
           : "${DEPLOYMENT_ID:?Set DEPLOYMENT_ID as a secret or variable for this environment}"
           : "${API_URL:?Set API_URL as a secret or variable for this environment}"
           : "${PAGES_REPOSITORY:?Set PAGES_REPOSITORY as a secret or variable for this environment}"
+          api_deployment_id="${API_URL#https://script.google.com/macros/s/}"
+          api_deployment_id="${api_deployment_id%/exec}"
+          if [[ "$api_deployment_id" != "$DEPLOYMENT_ID" ]]; then
+            echo "API_URL deployment ID must match DEPLOYMENT_ID in this environment." >&2
+            exit 1
+          fi
           printf '%s' "$CLASP_CREDENTIALS" > "$HOME/.clasprc.json"
           chmod 600 "$HOME/.clasprc.json"
 
@@ -59,13 +65,41 @@ jobs:
           set -euo pipefail
           gas_dir="$RUNNER_TEMP/gas"
           mkdir -p "$gas_dir"
-          cp apps-script/Code.gs apps-script/appsscript.json "$gas_dir/"
+          cp apps-script/Code.gs apps-script/Bridge.html apps-script/appsscript.json "$gas_dir/"
           printf '{"scriptId":"%s","rootDir":"."}\n' "$SCRIPT_ID" > "$gas_dir/.clasp.json"
           (
             cd "$gas_dir"
             clasp push
             clasp deploy --deploymentId "$DEPLOYMENT_ID" --description "GitHub $GITHUB_SHA"
           )
+
+      - name: Verify Apps Script endpoint
+        env:
+          API_URL: ${{ secrets.API_URL || vars.API_URL }}
+        run: |
+          node --input-type=module <<'NODE'
+          let lastError;
+          for (let attempt = 0; attempt < 12; attempt++) {
+            try {
+              const response = await fetch(process.env.API_URL);
+              const result = await response.json();
+              if (!response.ok || result?.ok !== true || result?.data?.name !== 'RotaryConnect API') {
+                throw new Error('API_URL returned an unhealthy RotaryConnect API response.');
+              }
+              const bridgeResponse = await fetch(`${process.env.API_URL}?bridge=1`);
+              const bridgeHtml = await bridgeResponse.text();
+              if (!bridgeResponse.ok || !bridgeHtml.includes('rotaryconnect')) {
+                throw new Error('Apps Script bridge is unavailable.');
+              }
+              console.log(`Apps Script API and bridge healthy (v${result.data.version}).`);
+              process.exit(0);
+            } catch (error) {
+              lastError = error;
+              if (attempt < 11) await new Promise(resolve => setTimeout(resolve, 5000));
+            }
+          }
+          throw new Error(`Apps Script health check failed after deployment: ${lastError.message}`);
+          NODE
 
       - name: Prepare frontend
         env:
@@ -96,3 +130,5 @@ jobs:
           external_repository: ${{ secrets.PAGES_REPOSITORY || vars.PAGES_REPOSITORY }}
           publish_branch: gh-pages
           publish_dir: ./dist
+          destination_dir: ${{ github.ref_name == 'dev' && 'test' || '' }}
+          keep_files: true

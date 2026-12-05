@@ -1,0 +1,21 @@
+<!doctype html>
+<html>
+  <head>
+    <base target="_top">
+  </head>
+  <body>
+    <script>
+      const APP = 'rotaryconnect';
+      const PARENT_ORIGIN = 'https://joycembiguidi.github.io';
+      window.parent.postMessage({ app: APP, type: 'ready' }, PARENT_ORIGIN);
+      window.addEventListener('message', event => {
+        const message = event.data;
+        if (event.source !== window.parent || event.origin !== PARENT_ORIGIN || !message || message.app !== APP || message.type !== 'call') return;
+        google.script.run
+          .withSuccessHandler(result => window.parent.postMessage({ app: APP, type: 'result', id: message.id, result: result }, PARENT_ORIGIN))
+          .withFailureHandler(() => window.parent.postMessage({ app: APP, type: 'failure', id: message.id }, PARENT_ORIGIN))
+          .bridgeCall(JSON.stringify(message.payload));
+      });
+    </script>
+  </body>
+</html>

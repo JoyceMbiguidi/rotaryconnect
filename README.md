@@ -47,12 +47,17 @@ Le workflow [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) dépl
 
 | Branche | Environnement GitHub | Compte Google propriétaire | Frontend |
 |---|---|---|---|
-| `dev` | `test` | Gmail du développeur | dépôt Pages de test |
-| `master` | `production` | Gmail du Rotary Club | dépôt Pages de production |
+| `dev` | `test` | Gmail personnel | `/rotaryconnect/test/` |
+| `master` | `production` | Gmail du Rotary Club | `/rotaryconnect/` |
 
-Chaque environnement possède son propre Sheet, projet Apps Script, URL API et site Pages. La valeur de `API_URL`
-est injectée dans une copie du frontend pendant le workflow ; `js/config.js` reste vide en local pour conserver
-le mode démo. Le dépôt Pages cible doit publier sa branche `gh-pages` à la racine.
+Chaque environnement possède son propre Sheet, projet Apps Script et URL API. Le dépôt Pages peut être partagé :
+`master` publie la production à la racine et `dev` publie le test dans `/test/`, sans écraser la production. Les deux
+environnements peuvent donc utiliser `PAGES_REPOSITORY=JoyceMbiguidi/rotaryconnect`; la version test est alors
+`https://joycembiguidi.github.io/rotaryconnect/test/`.
+
+L'URL `API_URL` est injectée dans la copie publiée du frontend; `js/config.js` reste vide en local pour le mode démo.
+Le client passe par un pont iframe Apps Script pour contourner l'absence de prise en charge CORS par les réponses
+`ContentService`. Le dépôt Pages doit servir la branche `gh-pages` à la racine.
 
 ### Initialisation (une seule fois par environnement)
 
@@ -67,7 +72,7 @@ le mode démo. Le dépôt Pages cible doit publier sa branche `gh-pages` à la r
    accepte `SCRIPT_ID`, `DEPLOYMENT_ID`, `API_URL` et `PAGES_REPOSITORY` (`propriétaire/dépôt-pages`) comme secrets
    ou variables d'environnement. Ajoutez aussi les secrets `CLASP_CREDENTIALS` (fichier JSON `.clasprc.json` obtenu
    par `clasp login` sous le Gmail correspondant) et `PAGES_DEPLOY_TOKEN` (jeton avec accès en écriture au dépôt Pages).
-5. Activez Pages sur chacun des dépôts cibles, depuis `gh-pages` / racine. Configurez une approbation requise
+5. Activez Pages sur le dépôt cible depuis `gh-pages` / racine. Configurez une approbation requise
    pour l’environnement `production`, puis poussez sur `dev` ou `master`.
 
 Le mot de passe provisoire du compte `secretaire` créé par `setup()` apparaît dans le journal Apps Script :
@@ -113,6 +118,7 @@ js/app.js · js/ui.js · js/api.js            application, composants, client AP
 js/config.js                                URL de l'API
 js/gas-shim.js · js/demo-seed.js            mode démo (simulateur Apps Script + données fictives)
 apps-script/Code.gs                         API (à coller dans Apps Script)
+apps-script/Bridge.html                     pont navigateur ↔ Apps Script (déployé par clasp)
 ```
 
 ## Sécurité – points d'attention

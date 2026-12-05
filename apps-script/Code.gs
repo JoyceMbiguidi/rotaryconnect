@@ -4,7 +4,7 @@
  * Déploiement : Extensions > Apps Script dans le Google Sheet, coller ce fichier,
  * exécuter setup() une fois, puis Déployer > Application Web
  * (Exécuter en tant que : moi / Accès : tout le monde).
- * Toutes les requêtes sont des POST JSON (Content-Type: text/plain pour éviter le préflight CORS).
+ * Le navigateur utilise Bridge.html pour appeler le script sans requête CORS directe.
  */
 
 const VERSION = '1.0.0';
@@ -50,7 +50,11 @@ function fail_(code, message) {
 /* Point d'entrée HTTP                                                  */
 /* ------------------------------------------------------------------ */
 
-function doGet() {
+function doGet(e) {
+  if (e && e.parameter && e.parameter.bridge === '1') {
+    return HtmlService.createHtmlOutputFromFile('Bridge')
+      .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+  }
   return json_({ ok: true, data: { name: 'RotaryConnect API', version: VERSION } });
 }
 
@@ -58,24 +62,35 @@ function doPost(e) {
   if (e.requestMethod === 'OPTIONS') {
     return json_({ ok: true });
   }
-  let res;
+  let req;
   try {
-    let req;
-    try {
-      req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
-    } catch (x) {
-      fail_('requete_invalide', 'Requête invalide.');
-    }
-    res = { ok: true, data: dispatch_(req) };
+    req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+  } catch (x) {
+    return json_({ ok: false, code: 'requete_invalide', error: 'Requête invalide.' });
+  }
+  return json_(apiResponse_(req));
+}
+
+function bridgeCall(payload) {
+  let req;
+  try {
+    req = JSON.parse(String(payload || '{}'));
+  } catch (x) {
+    return { ok: false, code: 'requete_invalide', error: 'Requête invalide.' };
+  }
+  return apiResponse_(req);
+}
+
+function apiResponse_(req) {
+  try {
+    return { ok: true, data: dispatch_(req) };
   } catch (err) {
     if (err instanceof ApiError) {
-      res = { ok: false, code: err.code, error: err.message };
-    } else {
-      console.error(err && err.stack ? err.stack : err);
-      res = { ok: false, code: 'erreur_serveur', error: 'Erreur serveur.' };
+      return { ok: false, code: err.code, error: err.message };
     }
+    console.error(err && err.stack ? err.stack : err);
+    return { ok: false, code: 'erreur_serveur', error: 'Erreur serveur.' };
   }
-  return json_(res);
 }
 
 function json_(obj) {
