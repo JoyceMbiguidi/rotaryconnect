@@ -21,20 +21,32 @@
   };
 
   let bridgeFrame = null;
+  let bridgeTarget = null;
   let bridgeReady = null;
   let bridgeReadyResolve = null;
   let bridgeRequestId = 0;
   const bridgeRequests = new Map();
 
+  function isBridgeDescendant(source, frameWindow, depth) {
+    if (source === frameWindow) return true;
+    if (depth >= 8) return false;
+    for (let i = 0; i < frameWindow.frames.length; i++) {
+      if (isBridgeDescendant(source, frameWindow.frames[i], depth + 1)) return true;
+    }
+    return false;
+  }
+
   window.addEventListener('message', event => {
-    if (!bridgeFrame || event.source !== bridgeFrame.contentWindow) return;
+    if (!bridgeFrame || !isBridgeDescendant(event.source, bridgeFrame.contentWindow, 0)) return;
     const message = event.data;
     if (!message || message.app !== 'rotaryconnect') return;
     if (message.type === 'ready') {
+      bridgeTarget = event.source;
       if (bridgeReadyResolve) bridgeReadyResolve(bridgeFrame);
       bridgeReadyResolve = null;
       return;
     }
+    if (event.source !== bridgeTarget) return;
     const request = bridgeRequests.get(message.id);
     if (!request) return;
     bridgeRequests.delete(message.id);
@@ -57,6 +69,7 @@
         frame.remove();
         if (bridgeFrame === frame) {
           bridgeFrame = null;
+          bridgeTarget = null;
           bridgeReady = null;
           bridgeReadyResolve = null;
         }
@@ -97,7 +110,8 @@
       }, 30000);
       bridgeRequests.set(id, { resolve: resolve, reject: reject, timer: timer });
       try {
-        frame.contentWindow.postMessage({ app: 'rotaryconnect', type: 'call', id: id, payload: body }, '*');
+        if (!bridgeTarget) throw new Error('La passerelle Apps Script n’est pas prête.');
+        bridgeTarget.postMessage({ app: 'rotaryconnect', type: 'call', id: id, payload: body }, '*');
       } catch (error) {
         clearTimeout(timer);
         bridgeRequests.delete(id);
