@@ -80,10 +80,7 @@ function doPost(e) {
 
 function json_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj))
-    .setMimeType(ContentService.MimeType.JSON)
-    .addHeader('Access-Control-Allow-Origin', '*')
-    .addHeader('Access-Control-Allow-Methods', 'POST, GET, OPTIONS')
-    .addHeader('Access-Control-Allow-Headers', 'Content-Type, text/plain');
+    .setMimeType(ContentService.MimeType.JSON);
 }
 
 const ALL = ROLES;
