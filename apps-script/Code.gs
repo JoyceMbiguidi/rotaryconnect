@@ -13,7 +13,7 @@ const HASH_ITER = 300;
 const MAX_ECHECS = 5;
 const BLOCAGE_S = 900;
 const DUREE_REUNION_MS = 2 * 3600 * 1000;
-const ROLES = ['membre', 'secretaire', 'president'];
+const ROLES = ['membre', 'secretaire', 'president', 'protocole'];
 const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
 const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -80,35 +80,30 @@ function doPost(e) {
 
 function json_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj))
-    .setMimeType(ContentService.MimeType.JSON)
-    .addHeader('Access-Control-Allow-Origin', '*')
-    .addHeader('Access-Control-Allow-Methods', 'POST, GET, OPTIONS')
-    .addHeader('Access-Control-Allow-Headers', 'Content-Type, text/plain');
+    .setMimeType(ContentService.MimeType.JSON);
 }
 
 const ALL = ROLES;
-const SEC = ['secretaire'];
-const SEC_PRES = ['secretaire', 'president'];
-const PRES = ['president'];
+const STAFF = ['secretaire', 'president', 'protocole'];
 
 const ACTIONS = {
   'login': { fn: actLogin_ },
   'me': { roles: ALL, fn: (req, u) => ({ user: memberDto_(u), config: publicConfig_() }) },
   'config.get': { roles: ALL, fn: () => publicConfig_() },
-  'config.save': { roles: SEC, write: true, fn: actConfigSave_ },
+  'config.save': { roles: STAFF, write: true, fn: actConfigSave_ },
   'password.change': { roles: ALL, write: true, fn: actPasswordChange_ },
   'profile.update': { roles: ALL, write: true, fn: actProfileUpdate_ },
   'meetings': { roles: ALL, fn: actMeetings_ },
   'respond': { roles: ALL, write: true, fn: actRespond_ },
-  'meeting.save': { roles: SEC, write: true, fn: actMeetingSave_ },
-  'meeting.delete': { roles: SEC, write: true, fn: actMeetingDelete_ },
-  'meeting.responses': { roles: SEC_PRES, fn: actMeetingResponses_ },
-  'meeting.attendance': { roles: SEC, write: true, fn: actMeetingAttendance_ },
-  'relance.send': { roles: SEC, write: true, fn: actRelanceSend_ },
-  'members.list': { roles: SEC, fn: actMembersList_ },
-  'member.save': { roles: SEC, write: true, fn: actMemberSave_ },
-  'member.resetPassword': { roles: SEC, write: true, fn: actMemberReset_ },
-  'stats': { roles: PRES, fn: actStats_ }
+  'meeting.save': { roles: STAFF, write: true, fn: actMeetingSave_ },
+  'meeting.delete': { roles: STAFF, write: true, fn: actMeetingDelete_ },
+  'meeting.responses': { roles: STAFF, fn: actMeetingResponses_ },
+  'meeting.attendance': { roles: STAFF, write: true, fn: actMeetingAttendance_ },
+  'relance.send': { roles: STAFF, write: true, fn: actRelanceSend_ },
+  'members.list': { roles: STAFF, fn: actMembersList_ },
+  'member.save': { roles: STAFF, write: true, fn: actMemberSave_ },
+  'member.resetPassword': { roles: STAFF, write: true, fn: actMemberReset_ },
+  'stats': { roles: STAFF, fn: actStats_ }
 };
 
 function dispatch_(req) {
@@ -653,6 +648,9 @@ function actMemberSave_(req, user) {
     if (m.id === user.id && (role !== m.role || actif === 'non')) {
       fail_('interdit', 'Vous ne pouvez pas modifier votre propre rôle ni vous désactiver.');
     }
+  }
+  if (email && all.some(x => (!m || x.id !== m.id) && String(x.email || '').trim().toLowerCase() === email)) {
+    fail_('email_pris', 'Cette adresse e-mail est déjà associée à un membre.');
   }
   let ident = clean_(d.identifiant, 30).toLowerCase();
   if (!ident) {
