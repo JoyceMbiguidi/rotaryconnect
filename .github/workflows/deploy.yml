@@ -1,0 +1,98 @@
+name: Deploy RotaryConnect
+
+on:
+  push:
+    branches:
+      - dev
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ github.ref_name == 'master' && 'production' || 'test' }}
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v5
+
+      - name: Configure deployment
+        env:
+          CLASP_CREDENTIALS: ${{ secrets.CLASP_CREDENTIALS }}
+          PAGES_DEPLOY_TOKEN: ${{ secrets.PAGES_DEPLOY_TOKEN }}
+          SCRIPT_ID: ${{ secrets.SCRIPT_ID || vars.SCRIPT_ID }}
+          DEPLOYMENT_ID: ${{ secrets.DEPLOYMENT_ID || vars.DEPLOYMENT_ID }}
+          API_URL: ${{ secrets.API_URL || vars.API_URL }}
+          PAGES_REPOSITORY: ${{ secrets.PAGES_REPOSITORY || vars.PAGES_REPOSITORY }}
+        run: |
+          set -euo pipefail
+          : "${CLASP_CREDENTIALS:?Set the CLASP_CREDENTIALS secret for this environment}"
+          : "${PAGES_DEPLOY_TOKEN:?Set the PAGES_DEPLOY_TOKEN secret for this environment}"
+          : "${SCRIPT_ID:?Set SCRIPT_ID as a secret or variable for this environment}"
+          : "${DEPLOYMENT_ID:?Set DEPLOYMENT_ID as a secret or variable for this environment}"
+          : "${API_URL:?Set API_URL as a secret or variable for this environment}"
+          : "${PAGES_REPOSITORY:?Set PAGES_REPOSITORY as a secret or variable for this environment}"
+          printf '%s' "$CLASP_CREDENTIALS" > "$HOME/.clasprc.json"
+          chmod 600 "$HOME/.clasprc.json"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Install clasp
+        run: npm install --global @google/clasp
+
+      - name: Push and deploy Apps Script
+        env:
+          SCRIPT_ID: ${{ secrets.SCRIPT_ID || vars.SCRIPT_ID }}
+          DEPLOYMENT_ID: ${{ secrets.DEPLOYMENT_ID || vars.DEPLOYMENT_ID }}
+        run: |
+          set -euo pipefail
+          gas_dir="$RUNNER_TEMP/gas"
+          mkdir -p "$gas_dir"
+          cp apps-script/Code.gs apps-script/appsscript.json "$gas_dir/"
+          printf '{"scriptId":"%s","rootDir":"."}\n' "$SCRIPT_ID" > "$gas_dir/.clasp.json"
+          (
+            cd "$gas_dir"
+            clasp push
+            clasp deploy --deploymentId "$DEPLOYMENT_ID" --description "GitHub $GITHUB_SHA"
+          )
+
+      - name: Prepare frontend
+        env:
+          API_URL: ${{ secrets.API_URL || vars.API_URL }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp -R index.html manifest.webmanifest sw.js .nojekyll css icons js dist/
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = 'dist/js/config.js';
+          const apiUrl = process.env.API_URL;
+          if (!apiUrl || !/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(apiUrl)) {
+            throw new Error('API_URL must be a deployed Google Apps Script /exec URL.');
+          }
+          const source = fs.readFileSync(path, 'utf8');
+          const placeholder = "API_URL: ''";
+          if (!source.includes(placeholder)) {
+            throw new Error('The local API_URL placeholder was not found in js/config.js.');
+          }
+          fs.writeFileSync(path, source.replace(placeholder, `API_URL: ${JSON.stringify(apiUrl)}`));
+          NODE
+
+      - name: Publish frontend
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          personal_token: ${{ secrets.PAGES_DEPLOY_TOKEN }}
+          external_repository: ${{ secrets.PAGES_REPOSITORY || vars.PAGES_REPOSITORY }}
+          publish_branch: gh-pages
+          publish_dir: ./dist
