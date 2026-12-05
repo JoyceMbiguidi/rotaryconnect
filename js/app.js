@@ -1,12 +1,13 @@
-/* RotaryConnect – application (routeur, vues membre / secrétaire / président). */
+/* RotaryConnect – application (routeur, vues membre / équipe dirigeante). */
 (function () {
   'use strict';
   const { esc, icon, toast, modal, confirmDialog, fmtLong, fmtShort, fmtHeure, dateBadge, initials, fmtPct, fmtDateTime } = UI;
 
   const $app = document.getElementById('app');
-  const ROLE_LABEL = { membre: 'Membre', secretaire: 'Secrétaire', president: 'Président' };
+  const ROLE_LABEL = { membre: 'Membre', secretaire: 'Secrétaire', president: 'Président', protocole: 'Protocole' };
   const TYPES = ['Réunion statutaire', 'Conférence', 'Action de service', 'Apéro gazon', 'Comité', 'Autre'];
-  const ALL = ['membre', 'secretaire', 'president'];
+  const ALL = ['membre', 'secretaire', 'president', 'protocole'];
+  const STAFF = ['secretaire', 'president', 'protocole'];
 
   let user = null;
   let config = { clubNom: 'Rotary Club Reims', relancesActives: true, joursRelance: [7, 2], heureRelance: 9 };
@@ -16,22 +17,21 @@
   const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
-  const homeFor = role => (role === 'president' ? 'dashboard' : role === 'secretaire' ? 'secretariat' : 'reunions');
+  const homeFor = role => STAFF.includes(role) ? 'dashboard' : 'reunions';
 
   function navFor(role) {
-    if (role === 'president') return [['dashboard', 'Tableau de bord', 'grid'], ['stats', 'Statistiques', 'chart'], ['reunions', 'Réunions', 'calendar'], ['profil', 'Profil', 'user']];
-    if (role === 'secretaire') return [['reunions', 'Réunions', 'calendar'], ['secretariat', 'Secrétariat', 'clipboard'], ['membres', 'Membres', 'users'], ['profil', 'Profil', 'user']];
+    if (STAFF.includes(role)) return [['dashboard', 'Tableau de bord', 'grid'], ['stats', 'Statistiques', 'chart'], ['reunions', 'Réunions', 'calendar'], ['secretariat', 'Secrétariat', 'clipboard'], ['membres', 'Membres', 'users'], ['profil', 'Profil', 'user']];
     return [['reunions', 'Réunions', 'calendar'], ['profil', 'Profil', 'user']];
   }
 
   const ROUTES = {
     reunions: { roles: ALL, render: viewReunions },
     profil: { roles: ALL, render: viewProfil },
-    secretariat: { roles: ['secretaire'], render: viewSecretariat },
-    suivi: { roles: ['secretaire', 'president'], render: viewSuivi, parent: u => (u.role === 'president' ? 'dashboard' : 'secretariat') },
-    membres: { roles: ['secretaire'], render: viewMembres },
-    dashboard: { roles: ['president'], render: viewDashboard },
-    stats: { roles: ['president'], render: viewStats }
+    secretariat: { roles: STAFF, render: viewSecretariat },
+    suivi: { roles: STAFF, render: viewSuivi, parent: () => 'dashboard' },
+    membres: { roles: STAFF, render: viewMembres },
+    dashboard: { roles: STAFF, render: viewDashboard },
+    stats: { roles: STAFF, render: viewStats }
   };
 
   /* ================================================================ */
@@ -454,7 +454,7 @@
     const data = await API.call('meeting.responses', { id: ctx.arg });
     if (ctx.stale()) return;
     const m = data.reunion;
-    const canEdit = user.role === 'secretaire';
+    const canEdit = STAFF.includes(user.role);
     const started = m.ts <= Date.now();
     const upcoming = !m.passee && m.statut !== 'annulee';
     const pres = {};
@@ -493,7 +493,7 @@
     const presents = rows.filter(x => x.presence === 'oui').length;
     const pointed = rows.filter(x => x.presence === 'oui' || x.presence === 'non').length;
     paint(ctx,
-      '<div class="page-head"><a class="btn ghost sm" href="#/' + (user.role === 'president' ? 'dashboard' : 'secretariat') + '">' + icon('back') + ' Retour</a></div>' +
+      '<div class="page-head"><a class="btn ghost sm" href="#/dashboard">' + icon('back') + ' Retour</a></div>' +
       meetingCard(m, 'none') +
       '<div class="tiles"><div class="tile ok"><div class="v">' + cnt.oui + '</div><div class="l">Confirmés</div></div><div class="tile ko"><div class="v">' + cnt.non + '</div><div class="l">Absents</div></div><div class="tile warn"><div class="v">' + cnt.sans + '</div><div class="l">Sans réponse</div></div>' +
       (pointed ? '<div class="tile"><div class="v">' + presents + '/' + pointed + '</div><div class="l">Présents (pointage)</div></div>' : '<div class="tile"><div class="v">' + UI.fmtPct(rows.length ? Math.round((cnt.oui + cnt.non) / rows.length * 100) : null) + '</div><div class="l">Taux de réponse</div></div>') + '</div>' +

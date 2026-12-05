@@ -1,22 +1,22 @@
 # RotaryConnect
 
 Application web installable (PWA) pour la gestion des réunions du Rotary Club Reims : confirmation de présence des membres,
-suivi et pointage par la secrétaire, statistiques de participation pour le président.
+suivi et pointage par l'équipe dirigeante, statistiques de participation.
 
 - **Front** : HTML/CSS/JS sans dépendance, hébergé sur **GitHub Pages**, responsive (mobile d'abord).
 - **API** : **Google Apps Script** ([apps-script/Code.gs](apps-script/Code.gs)).
 - **Données** : **Google Sheet** (onglets `Membres`, `Reunions`, `Reponses`, `Relances`, `Config`).
 - **Relances automatiques** : déclencheur Apps Script quotidien, e-mails aux membres sans réponse.
 
-## Les trois espaces
+## Les rôles et leurs accès
 
 | Rôle | Accès |
 |------|-------|
 | **Membre** | Prochaines réunions, « Je viens / Je ne viens pas » (+ remarque), historique, profil |
-| **Secrétaire** | Création/modification/annulation de réunions, suivi des réponses, relance manuelle, pointage des présents, gestion des membres (création, rôle, activation, mot de passe provisoire), réglages des relances |
-| **Président** | Tableau de bord, statistiques de participation par réunion / mois / membre (année rotarienne), export CSV |
+| **Secrétaire**, **Président**, **Protocole** | Mêmes vues et droits : tableau de bord, statistiques par réunion / mois / membre (année rotarienne), export CSV, réunions, suivi et pointage, relances, gestion des membres et réglages |
 
-La secrétaire et le président ont aussi accès à l'espace « Réunions » comme n'importe quel membre.
+Ces trois rôles disposent des mêmes permissions dans l'interface et l'API. Le rôle `protocole` peut être attribué
+depuis la gestion des membres.
 
 ## Démarrage à chaud (mode démo / dev)
 
