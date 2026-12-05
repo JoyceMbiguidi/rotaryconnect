@@ -50,6 +50,13 @@ Le workflow [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) dépl
 | `dev` | `test` | Gmail personnel | `/rotaryconnect/test/` |
 | `master` | `production` | Gmail du Rotary Club | `/rotaryconnect/` |
 
+### Accéder aux versions
+
+- **Test** (branche `dev`) : [https://joycembiguidi.github.io/rotaryconnect/test/](https://joycembiguidi.github.io/rotaryconnect/test/)
+- **Production** (branche `master`) : [https://joycembiguidi.github.io/rotaryconnect/](https://joycembiguidi.github.io/rotaryconnect/)
+
+Les deux versions ont des Sheets, des APIs et des comptes distincts : utilisez les identifiants de l'environnement correspondant.
+
 Chaque environnement possède son propre Sheet, projet Apps Script et URL API. Le dépôt Pages peut être partagé :
 `master` publie la production à la racine et `dev` publie le test dans `/test/`, sans écraser la production. Les deux
 environnements peuvent donc utiliser `PAGES_REPOSITORY=JoyceMbiguidi/rotaryconnect`; la version test est alors
