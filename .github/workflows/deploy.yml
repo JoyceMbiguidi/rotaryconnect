@@ -69,7 +69,7 @@ jobs:
           printf '{"scriptId":"%s","rootDir":"."}\n' "$SCRIPT_ID" > "$gas_dir/.clasp.json"
           (
             cd "$gas_dir"
-            clasp push
+            clasp push --force
             clasp deploy --deploymentId "$DEPLOYMENT_ID" --description "GitHub $GITHUB_SHA"
           )
 
@@ -81,12 +81,21 @@ jobs:
           let lastError;
           for (let attempt = 0; attempt < 12; attempt++) {
             try {
-              const response = await fetch(process.env.API_URL);
+              const apiUrl = new URL(process.env.API_URL);
+              apiUrl.searchParams.set('_healthcheck', String(Date.now()));
+              const response = await fetch(apiUrl);
+              const contentType = response.headers.get('content-type') || '';
+              if (!contentType.includes('application/json')) {
+                throw new Error(`Expected JSON from Apps Script, received HTTP ${response.status} (${contentType || 'unknown content type'}). Confirm the web app is deployed with access set to Anyone.`);
+              }
               const result = await response.json();
               if (!response.ok || result?.ok !== true || result?.data?.name !== 'RotaryConnect API') {
                 throw new Error('API_URL returned an unhealthy RotaryConnect API response.');
               }
-              const bridgeResponse = await fetch(`${process.env.API_URL}?bridge=1`);
+              const bridgeUrl = new URL(process.env.API_URL);
+              bridgeUrl.searchParams.set('bridge', '1');
+              bridgeUrl.searchParams.set('_healthcheck', String(Date.now()));
+              const bridgeResponse = await fetch(bridgeUrl);
               const bridgeHtml = await bridgeResponse.text();
               if (!bridgeResponse.ok || !bridgeHtml.includes('rotaryconnect')) {
                 throw new Error('Apps Script bridge is unavailable.');
