@@ -108,7 +108,9 @@
         return n;
       },
       getMaxRows: () => Math.max(1000, data.length),
+      getMaxColumns: () => data.reduce((max, row) => Math.max(max, row.length), 26),
       insertRowsAfter() {},
+      insertColumnsAfter() {},
       setFrozenRows() { return sheet; },
       getRange(r, c, nr, nc) {
         nr = nr || 1;
