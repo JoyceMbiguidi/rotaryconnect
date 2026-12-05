@@ -73,11 +73,11 @@
 
   function showLogin(msg) {
     const club = esc(localStorage.getItem('rc_club') || config.clubNom);
-    $app.innerHTML = '<div class="auth"><header class="auth-top"><img class="logo" src="icons/icon-192.png" alt="">' +
+    $app.innerHTML = '<div class="auth"><header class="auth-top"><img class="logo" src="icons/icon-192.png?v=rc-v5" alt="">' +
       '<div class="who"><strong>RotaryConnect</strong><span>' + club + '</span></div><i class="sep"></i>' +
       '<p class="motto">Servir d\'abord,<br>Agir ensemble</p></header>' +
       '<div class="box">' +
-      '<img class="logo" src="icons/icon-192.png" alt="">' +
+      '<img class="logo" src="icons/icon-192.png?v=rc-v5" alt="">' +
       '<h1>RotaryConnect</h1><p class="club"><span>' + club + '</span></p>' +
       '<h2 class="welcome">Bienvenue !</h2><p class="intro">Ensemble, faisons rayonner le Rotary<br>et ses valeurs.</p>' +
       '<form id="login-form" novalidate>' +
@@ -115,7 +115,7 @@
   }
 
   function showForcedPassword() {
-    $app.innerHTML = '<div class="auth"><div class="box"><img class="logo" src="icons/icon-192.png" alt="">' +
+    $app.innerHTML = '<div class="auth"><div class="box"><img class="logo" src="icons/icon-192.png?v=rc-v5" alt="">' +
       '<h1>Nouveau mot de passe</h1><p class="tag">Bonjour ' + esc(user.prenom) + ', choisissez votre mot de passe personnel pour continuer.</p>' +
       '<form id="pwd-form"><div id="pwd-err"></div>' +
       pwdField('ancien', 'Mot de passe provisoire', 'current-password') +
@@ -150,7 +150,7 @@
   /* ================================================================ */
 
   function renderShell() {
-    $app.innerHTML = '<header class="topbar"><img class="logo" src="icons/icon-192.png" alt="">' +
+    $app.innerHTML = '<header class="topbar"><img class="logo" src="icons/icon-192.png?v=rc-v5" alt="">' +
       '<div style="min-width:0"><div class="brand">RotaryConnect</div><div class="club" id="club-name"></div></div>' +
       '<div class="who"><button type="button" class="btn install sm" data-install hidden>' + icon('download') + '<span>Installer</span></button>' +
       '<a class="userchip" id="userchip" href="#/profil" aria-label="Mon profil"><span class="avatar"></span><span class="nm"></span></a></div></header>' +
