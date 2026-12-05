@@ -1,5 +1,5 @@
 /* RotaryConnect – service worker : coquille de l'app en cache, API toujours via le réseau. */
-const VERSION = 'rc-v5';
+const VERSION = 'rc-v6';
 const SHELL = [
   './',
   'index.html',
