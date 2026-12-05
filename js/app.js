@@ -219,6 +219,10 @@
     else if (toConfirm) chips += '<span class="chip warn">À confirmer</span>';
     if (mode === 'member' && r && !cancelled) chips += '<span class="chip ' + (r.reponse === 'oui' ? 'ok' : 'ko') + '">' + (r.reponse === 'oui' ? 'Je participe' : 'Je suis absent') + '</span>';
 
+    const invites = mode === 'member' && r && r.reponse === 'oui' ? (r.invites || []) : [];
+    const inviteDetails = invites.length
+      ? '<div class="small muted" style="margin:.4rem 0">Invités (' + invites.length + ') : ' + invites.map(esc).join(', ') + '</div>'
+      : '';
     let actions = '';
     if (mode === 'member' && upcoming) {
       actions = '<div class="answer"><button type="button" class="btn yes ' + (r && r.reponse === 'oui' ? 'on' : '') + '" data-act="answer" data-id="' + esc(m.id) + '" data-r="oui" aria-pressed="' + !!(r && r.reponse === 'oui') + '">' + icon('check') + ' Je viens</button>' +
@@ -235,7 +239,7 @@
       '<div class="date-badge" aria-hidden="true"><span class="d">' + b.d + '</span><span class="m">' + esc(b.m) + '</span></div>' +
       '<div style="min-width:0"><h3>' + esc(m.titre) + '</h3><div style="display:flex;gap:.35rem;flex-wrap:wrap;margin-bottom:.4rem">' + chips + '</div>' +
       '<div class="meta"><span>' + icon('calendar') + esc(fmtLong(m.date)) + '</span><span>' + icon('clock') + esc(fmtHeure(m.heure)) + '</span>' + (m.lieu ? '<span>' + icon('pin') + esc(m.lieu) + '</span>' : '') + '</div>' +
-      (m.description ? '<p class="desc">' + esc(m.description) + '</p>' : '') +
+      (m.description ? '<p class="desc">' + esc(m.description) + '</p>' : '') + inviteDetails +
       (cancelled ? '' : UI.progress(m.oui, m.non, m.attendus)) + actions + '</div></article>';
   }
 
@@ -260,13 +264,51 @@
         (list.length ? list.map(m => meetingCard(m, 'member')).join('') : '<div class="card empty">' + (tab === 'avenir' ? 'Aucune réunion programmée pour le moment.' : 'Aucune réunion passée.') + '</div>'));
     }
 
-    async function answer(id, rep, comment) {
+    async function answer(id, rep, comment, inviteNames) {
       const m = data.aVenir.find(x => x.id === id);
       const commentaire = comment !== undefined ? comment : (m && m.maReponse ? m.maReponse.commentaire : '');
-      const d = await API.call('respond', { reunionId: id, reponse: rep, commentaire: commentaire });
+      const invites = rep === 'oui'
+        ? (inviteNames !== undefined ? inviteNames : (m && m.maReponse ? m.maReponse.invites || [] : []))
+        : [];
+      const d = await API.call('respond', { reunionId: id, reponse: rep, commentaire: commentaire, invites: invites });
       data.aVenir = data.aVenir.map(x => (x.id === id ? d.reunion : x));
       draw();
       toast('Réponse enregistrée', 'ok');
+    }
+
+    function openInvitesModal(id) {
+      const m = data.aVenir.find(x => x.id === id);
+      const current = m && m.maReponse && m.maReponse.reponse === 'oui' ? (m.maReponse.invites || []) : [];
+      const mod = modal('Je viens', '<form>' +
+        '<p>Vous pouvez ajouter jusqu’à 10 invités. Saisissez un nom par ligne.</p>' +
+        '<div class="field"><label for="f-invites-count">Nombre d’invités</label><input id="f-invites-count" type="number" min="0" max="10" step="1" required value="' + current.length + '"></div>' +
+        '<div class="field"><label for="f-invites-names">Noms des invités</label><textarea id="f-invites-names" rows="4" maxlength="809" placeholder="Un nom par ligne">' + esc(current.join('\n')) + '</textarea><span class="hint">Le nombre de noms doit correspondre au nombre indiqué (80 caractères maximum par nom).</span></div>' +
+        '<div id="invites-error" class="form-error" role="alert" hidden></div>' +
+        '<div class="modal-actions"><button type="button" class="btn secondary" data-close>Annuler</button><button class="btn" type="submit">Enregistrer</button></div></form>');
+      const form = mod.el.querySelector('form');
+      const countInput = mod.el.querySelector('#f-invites-count');
+      const namesInput = mod.el.querySelector('#f-invites-names');
+      const error = mod.el.querySelector('#invites-error');
+      form.addEventListener('submit', async event => {
+        event.preventDefault();
+        const rawCount = countInput.value.trim();
+        const count = Number(rawCount);
+        const names = namesInput.value.split(/\r?\n/).map(name => name.trim()).filter(Boolean);
+        let message = '';
+        if (!rawCount || !Number.isInteger(count) || count < 0 || count > 10) message = 'Indiquez un nombre entier entre 0 et 10.';
+        else if (names.length !== count) message = 'Le nombre de noms doit correspondre au nombre d’invités.';
+        else if (names.some(name => name.length > 80)) message = 'Chaque nom ne peut pas dépasser 80 caractères.';
+        if (message) {
+          error.textContent = message;
+          error.hidden = false;
+          return;
+        }
+        error.hidden = true;
+        try {
+          await withBusy(form.querySelector('button[type=submit]'), () => answer(id, 'oui', undefined, names));
+          mod.close();
+        } catch (x) { toast(errMsg(x), 'err'); }
+      });
     }
 
     ctx.el.onclick = async e => {
@@ -276,7 +318,8 @@
       if (!a) return;
       const id = a.dataset.id;
       try {
-        if (a.dataset.act === 'answer') await withBusy(a, () => answer(id, a.dataset.r));
+        if (a.dataset.act === 'answer' && a.dataset.r === 'oui') openInvitesModal(id);
+        else if (a.dataset.act === 'answer') await withBusy(a, () => answer(id, 'non'));
         if (a.dataset.act === 'remark') {
           const m = data.aVenir.find(x => x.id === id);
           const mod = modal('Remarque', '<form><div class="field"><label for="f-rem">Un mot pour le secrétariat (facultatif)</label><textarea id="f-rem" maxlength="200">' + esc(m.maReponse ? m.maReponse.commentaire : '') + '</textarea></div><div class="modal-actions"><button type="button" class="btn secondary" data-close>Annuler</button><button class="btn" type="submit">Enregistrer</button></div></form>');
@@ -462,7 +505,11 @@
     let dirty = false;
     let filter = 'tous';
     const rows = data.membres;
-    const cnt = { oui: rows.filter(x => x.reponse === 'oui').length, non: rows.filter(x => x.reponse === 'non').length };
+    const cnt = {
+      oui: rows.filter(x => x.reponse === 'oui').length,
+      non: rows.filter(x => x.reponse === 'non').length,
+      invites: rows.filter(x => x.reponse === 'oui').reduce((sum, x) => sum + (x.invitesNoms || []).length, 0)
+    };
     cnt.sans = rows.length - cnt.oui - cnt.non;
 
     const respChip = x => x.reponse === 'oui' ? '<span class="chip ok">Présent</span>' : x.reponse === 'non' ? '<span class="chip ko">Absent</span>' : '<span class="chip warn">Sans réponse</span>';
@@ -470,6 +517,10 @@
 
     function rowHtml(x) {
       const sub = x.commentaire ? '« ' + esc(x.commentaire) + ' »' : (!x.reponse && x.derniereRelance ? 'Relancé le ' + esc(fmtDateTime(x.derniereRelance)) : (!x.email ? 'Pas d\'e-mail' : ''));
+      const inviteNames = x.reponse === 'oui' ? (x.invitesNoms || []) : [];
+      const guestDetails = inviteNames.length
+        ? '<div class="small muted">Invités (' + inviteNames.length + ') : ' + inviteNames.map(esc).join(', ') + '</div>'
+        : '';
       let right;
       if (started && canEdit && m.statut !== 'annulee') {
         right = '<div style="text-align:right">' + (x.reponse ? '<div class="small muted" style="margin-bottom:.2rem">Avait répondu : ' + (x.reponse === 'oui' ? 'oui' : 'non') + '</div>' : '') +
@@ -479,7 +530,7 @@
       } else {
         right = respChip(x);
       }
-      return '<div class="item"><div class="avatar">' + esc(initials(x.prenom, x.nom)) + '</div><div class="main"><div class="name">' + esc(x.prenom + ' ' + x.nom) + '</div><div class="sub">' + sub + '</div></div>' + right + '</div>';
+      return '<div class="item"><div class="avatar">' + esc(initials(x.prenom, x.nom)) + '</div><div class="main"><div class="name">' + esc(x.prenom + ' ' + x.nom) + '</div><div class="sub">' + sub + '</div>' + guestDetails + '</div>' + right + '</div>';
     }
 
     function drawList() {
@@ -490,13 +541,15 @@
       document.querySelectorAll('[data-filter]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.filter === filter)));
     }
 
-    const presents = rows.filter(x => x.presence === 'oui').length;
-    const pointed = rows.filter(x => x.presence === 'oui' || x.presence === 'non').length;
+    const presentsMembres = rows.filter(x => x.presence === 'oui');
+    const invitesPresents = presentsMembres.reduce((sum, x) => sum + (x.invitesNoms || []).length, 0);
+    const presents = presentsMembres.length + invitesPresents;
+    const pointed = rows.filter(x => x.presence === 'oui' || x.presence === 'non').length + invitesPresents;
     paint(ctx,
       '<div class="page-head"><a class="btn ghost sm" href="#/dashboard">' + icon('back') + ' Retour</a></div>' +
       meetingCard(m, 'none') +
-      '<div class="tiles"><div class="tile ok"><div class="v">' + cnt.oui + '</div><div class="l">Confirmés</div></div><div class="tile ko"><div class="v">' + cnt.non + '</div><div class="l">Absents</div></div><div class="tile warn"><div class="v">' + cnt.sans + '</div><div class="l">Sans réponse</div></div>' +
-      (pointed ? '<div class="tile"><div class="v">' + presents + '/' + pointed + '</div><div class="l">Présents (pointage)</div></div>' : '<div class="tile"><div class="v">' + UI.fmtPct(rows.length ? Math.round((cnt.oui + cnt.non) / rows.length * 100) : null) + '</div><div class="l">Taux de réponse</div></div>') + '</div>' +
+      '<div class="tiles"><div class="tile ok"><div class="v">' + cnt.oui + '</div><div class="l">Membres confirmés</div></div><div class="tile"><div class="v">' + cnt.invites + '</div><div class="l">Invités annoncés</div></div><div class="tile ko"><div class="v">' + cnt.non + '</div><div class="l">Absents</div></div><div class="tile warn"><div class="v">' + cnt.sans + '</div><div class="l">Sans réponse</div></div>' +
+      (pointed ? '<div class="tile"><div class="v">' + presents + '/' + pointed + '</div><div class="l">Présents (invités inclus)</div></div>' : '<div class="tile"><div class="v">' + UI.fmtPct(rows.length ? Math.round((cnt.oui + cnt.non) / rows.length * 100) : null) + '</div><div class="l">Taux de réponse</div></div>') + '</div>' +
       (canEdit && upcoming && cnt.sans > 0 ? '<div class="card flat" style="display:flex;gap:.8rem;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:200px"><strong>' + cnt.sans + ' membre' + (cnt.sans > 1 ? 's' : '') + ' sans réponse</strong><div class="small muted">Un rappel est aussi envoyé automatiquement selon vos réglages.</div></div><button class="btn" data-act="relance">' + icon('bell') + ' Relancer maintenant</button></div>' : '') +
       (canEdit && started && m.statut !== 'annulee' ? '<div class="banner info">Pointage : indiquez qui était présent à la réunion. Il alimente les statistiques du président.</div>' : '') +
       '<div class="tabs" role="tablist">' + [['tous', 'Tous'], ['sans', 'Sans réponse'], ['oui', 'Présents'], ['non', 'Absents']].map(f => '<button class="tab" role="tab" data-filter="' + f[0] + '" aria-selected="' + (f[0] === 'tous') + '">' + f[1] + '</button>').join('') + '</div>' +
@@ -638,17 +691,18 @@
 
     paint(ctx,
       '<div class="page-head"><div><h1>Tableau de bord</h1><div class="muted small">Année rotarienne ' + esc(s.libelle) + '</div></div><div class="actions"><a class="btn secondary" href="#/stats">' + icon('chart') + ' Statistiques détaillées</a></div></div>' +
-      '<div class="tiles">' + tile(k.membresActifs, 'Membres actifs') + tile(UI.fmtPct(k.tauxPresence), 'Présence moyenne', rateTile(k.tauxPresence)) + tile(k.reunionsPointees + ' / ' + k.reunions, 'Réunions pointées') + tile(UI.fmtPct(k.tauxReponseProchaine), 'Réponses prochaine réunion', rateTile(k.tauxReponseProchaine)) + '</div>' +
+      '<div class="tiles">' + tile(k.membresActifs, 'Membres actifs') + tile(UI.fmtPct(k.tauxPresence), 'Présence moyenne', rateTile(k.tauxPresence)) + tile(k.invitesPresents, 'Invités présents') + tile(k.reunionsPointees + ' / ' + k.reunions, 'Réunions pointées') + tile(UI.fmtPct(k.tauxReponseProchaine), 'Réponses prochaine réunion', rateTile(k.tauxReponseProchaine)) + '</div>' +
       (s.enRisque ? '<div class="banner"><strong>' + s.enRisque + ' membre' + (s.enRisque > 1 ? 's' : '') + '</strong> sous les 50 % de présence. <a href="#/stats">Voir le détail</a></div>' : '') +
       '<div class="grid cols2">' +
       '<section class="card"><h2>Prochaine réunion</h2>' + (n ?
         '<div class="next-card"><div class="donut" style="--y:' + (n.oui / Math.max(1, k.membresActifs) * 100) + ';--n:' + (n.non / Math.max(1, k.membresActifs) * 100) + '"><span>' + UI.fmtPct(n.tauxReponse).replace(' %', '%') + '</span></div>' +
         '<div style="flex:1;min-width:160px"><strong>' + esc(n.titre) + '</strong><div class="muted small">' + esc(fmtLong(n.date)) + ' · ' + esc(fmtHeure(n.heure)) + '</div>' +
-        '<div class="legend" style="margin:.6rem 0"><span><i class="dot y"></i><b>' + n.oui + '</b> présents</span><span><i class="dot n"></i><b>' + n.non + '</b> absents</span><span><i class="dot s"></i><b>' + n.sans + '</b> sans réponse</span></div>' +
+        '<div class="legend" style="margin:.6rem 0"><span><i class="dot y"></i><b>' + n.oui + '</b> membres confirmés</span><span><b>' + n.invitesConfirmes + '</b> invités</span><span><i class="dot n"></i><b>' + n.non + '</b> absents</span><span><i class="dot s"></i><b>' + n.sans + '</b> sans réponse</span></div>' +
+        '<div class="small muted">Participants confirmés : ' + n.participantsConfirmes + '</div>' +
         '<a class="btn sm" href="#/suivi/' + esc(n.id) + '">' + icon('clipboard') + ' Voir le suivi</a></div></div>' : '<p class="muted">Aucune réunion à venir.</p>') + '</section>' +
       '<section class="card"><h2>Réunions à venir</h2>' + (s.aVenir.length ? '<div class="list" style="box-shadow:none">' + s.aVenir.map(r =>
-        '<a class="item clickable" style="text-decoration:none;color:inherit" href="#/suivi/' + esc(r.id) + '"><div class="main"><div class="name">' + esc(r.titre) + '</div><div class="sub">' + esc(fmtShort(r.date)) + ' · ' + esc(fmtHeure(r.heure)) + ' · ' + r.oui + ' oui / ' + r.non + ' non</div></div><div style="width:70px">' + UI.hbar(r.tauxReponse) + '</div></a>').join('') + '</div>' : '<p class="muted">Rien de programmé.</p>') + '</section></div>' +
-      '<section class="card"><h2>Participation aux dernières réunions</h2>' + UI.bars(pointees.map(r => ({ label: fmtShort(r.date), value: r.tauxPresence, title: r.titre + ' : ' + r.presents + '/' + r.pointes })), 'Taux de présence par réunion') + '</section>');
+        '<a class="item clickable" style="text-decoration:none;color:inherit" href="#/suivi/' + esc(r.id) + '"><div class="main"><div class="name">' + esc(r.titre) + '</div><div class="sub">' + esc(fmtShort(r.date)) + ' · ' + esc(fmtHeure(r.heure)) + ' · ' + r.oui + ' membres / ' + r.invitesConfirmes + ' invités</div></div><div style="width:70px">' + UI.hbar(r.tauxReponse) + '</div></a>').join('') + '</div>' : '<p class="muted">Rien de programmé.</p>') + '</section></div>' +
+      '<section class="card"><h2>Participation aux dernières réunions</h2>' + UI.bars(pointees.map(r => ({ label: fmtShort(r.date), value: r.tauxPresence, title: r.titre + ' : ' + r.presents + '/' + r.pointes + ' participants, dont ' + r.invitesPresents + ' invités' })), 'Taux de présence par réunion') + '</section>');
   }
 
   async function viewStats(ctx) {
@@ -657,7 +711,7 @@
     let s = await API.call('stats');
     if (ctx.stale()) return;
 
-    const cols = [['nom', 'Membre'], ['pointees', 'Pointées', 1], ['presents', 'Présences', 1], ['tauxPresence', 'Présence', 1], ['tauxReponse', 'Réponses', 1], ['dernierePresence', 'Dernière présence']];
+    const cols = [['nom', 'Membre'], ['pointees', 'Pointées', 1], ['presents', 'Présences', 1], ['invites', 'Invités', 1], ['tauxPresence', 'Présence', 1], ['tauxReponse', 'Réponses', 1], ['dernierePresence', 'Dernière présence']];
 
     function table() {
       const rows = s.parMembre.slice().sort((a, b) => {
@@ -669,7 +723,7 @@
         return (va < vb ? -1 : 1) * sort.dir;
       });
       return '<div class="table-wrap"><table class="t"><thead><tr>' + cols.map(c => '<th class="' + (c[2] ? 'num' : '') + '" data-sort="' + c[0] + '" aria-sort="' + (sort.key === c[0] ? (sort.dir > 0 ? 'ascending' : 'descending') : 'none') + '">' + c[1] + (sort.key === c[0] ? (sort.dir > 0 ? ' ▲' : ' ▼') : '') + '</th>').join('') + '</tr></thead><tbody>' +
-        rows.map(m => '<tr><td>' + esc(m.prenom + ' ' + m.nom) + '</td><td class="num">' + m.pointees + '</td><td class="num">' + m.presents + '</td><td class="num"><div style="display:flex;gap:.5rem;align-items:center;justify-content:flex-end"><div style="width:70px">' + UI.hbar(m.tauxPresence) + '</div>' + UI.fmtPct(m.tauxPresence) + '</div></td><td class="num">' + UI.fmtPct(m.tauxReponse) + '</td><td>' + (m.dernierePresence ? esc(fmtShort(m.dernierePresence)) : '–') + '</td></tr>').join('') + '</tbody></table></div>';
+        rows.map(m => '<tr><td>' + esc(m.prenom + ' ' + m.nom) + '</td><td class="num">' + m.pointees + '</td><td class="num">' + m.presents + '</td><td class="num">' + m.invites + '</td><td class="num"><div style="display:flex;gap:.5rem;align-items:center;justify-content:flex-end"><div style="width:70px">' + UI.hbar(m.tauxPresence) + '</div>' + UI.fmtPct(m.tauxPresence) + '</div></td><td class="num">' + UI.fmtPct(m.tauxReponse) + '</td><td>' + (m.dernierePresence ? esc(fmtShort(m.dernierePresence)) : '–') + '</td></tr>').join('') + '</tbody></table></div>';
     }
 
     function draw() {
@@ -678,16 +732,16 @@
       paint(ctx,
         '<div class="page-head"><h1>Statistiques de participation</h1><div class="actions"><label class="sr-only" for="annee">Année rotarienne</label><select id="annee" class="btn secondary" style="min-height:44px">' + s.annees.map(a => '<option value="' + a + '"' + (a === s.annee ? ' selected' : '') + '>' + a + '-' + (a + 1) + '</option>').join('') + '</select>' +
         '<button class="btn secondary" data-act="csv">' + icon('download') + ' Export CSV</button></div></div>' +
-        '<div class="tiles">' + tile(UI.fmtPct(k.tauxPresence), 'Présence moyenne', rateTile(k.tauxPresence)) + tile(k.reunionsPointees + ' / ' + k.reunions, 'Réunions pointées') + tile(k.membresActifs, 'Membres actifs') + tile(s.enRisque, 'Membres < 50 % présence', s.enRisque ? 'ko' : 'ok') + '</div>' +
-        '<section class="card"><h2>Présence par réunion</h2>' + UI.bars(pointees.map(r => ({ label: fmtShort(r.date), value: r.tauxPresence, title: r.titre + ' : ' + r.presents + '/' + r.pointes + ' présents' })), 'Taux de présence par réunion') + '</section>' +
+        '<div class="tiles">' + tile(UI.fmtPct(k.tauxPresence), 'Présence moyenne', rateTile(k.tauxPresence)) + tile(k.invitesPresents, 'Invités présents') + tile(k.reunionsPointees + ' / ' + k.reunions, 'Réunions pointées') + tile(k.membresActifs, 'Membres actifs') + tile(s.enRisque, 'Membres < 50 % présence', s.enRisque ? 'ko' : 'ok') + '</div>' +
+        '<section class="card"><h2>Présence par réunion</h2>' + UI.bars(pointees.map(r => ({ label: fmtShort(r.date), value: r.tauxPresence, title: r.titre + ' : ' + r.presents + '/' + r.pointes + ' personnes, dont ' + r.invitesPresents + ' invités' })), 'Taux de présence par réunion') + '</section>' +
         '<div class="grid cols2"><section class="card"><h2>Évolution mensuelle</h2>' + UI.bars(s.parMois.map(x => ({ label: UI.monthLabel(x.mois), value: x.tauxPresence, cls: 'gold', title: x.mois })), 'Présence par mois') + '</section>' +
         '<section class="card"><h2>Taux de réponse par réunion</h2>' + UI.bars(s.parReunion.filter(r => !r.passee || r.oui + r.non > 0).map(r => ({ label: fmtShort(r.date), value: r.tauxReponse, cls: 'gold', title: r.titre })), 'Taux de réponse') + '</section></div>' +
         '<section class="card"><h2>Participation par membre</h2>' + (s.parMembre.length ? table() : '<p class="empty">Aucun membre actif.</p>') + '</section>');
     }
 
     function csv() {
-      const head = ['Nom', 'Prénom', 'Réunions pointées', 'Présences', 'Taux présence (%)', 'Taux réponse (%)', 'Dernière présence'];
-      const lines = s.parMembre.map(m => [m.nom, m.prenom, m.pointees, m.presents, m.tauxPresence === null ? '' : String(m.tauxPresence).replace('.', ','), m.tauxReponse === null ? '' : String(m.tauxReponse).replace('.', ','), m.dernierePresence]);
+      const head = ['Nom', 'Prénom', 'Réunions pointées', 'Présences (invités inclus)', 'Invités présents', 'Taux présence (%)', 'Taux réponse (%)', 'Dernière présence'];
+      const lines = s.parMembre.map(m => [m.nom, m.prenom, m.pointees, m.presents, m.invites, m.tauxPresence === null ? '' : String(m.tauxPresence).replace('.', ','), m.tauxReponse === null ? '' : String(m.tauxReponse).replace('.', ','), m.dernierePresence]);
       const txt = '\ufeff' + [head].concat(lines).map(r => r.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(';')).join('\r\n');
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([txt], { type: 'text/csv;charset=utf-8' }));

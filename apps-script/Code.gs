@@ -13,6 +13,7 @@ const HASH_ITER = 300;
 const MAX_ECHECS = 5;
 const BLOCAGE_S = 900;
 const DUREE_REUNION_MS = 2 * 3600 * 1000;
+const MAX_INVITES = 10;
 const ROLES = ['membre', 'secretaire', 'president', 'protocole'];
 const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
 const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
@@ -22,7 +23,7 @@ const IDENT_RE = /^[a-z0-9._-]{3,30}$/;
 const SHEETS = {
   MEMBRES: { name: 'Membres', headers: ['id', 'identifiant', 'nom', 'prenom', 'email', 'telephone', 'role', 'actif', 'hash', 'salt', 'doitChangerMdp', 'creeLe'] },
   REUNIONS: { name: 'Reunions', headers: ['id', 'titre', 'type', 'date', 'heure', 'lieu', 'description', 'statut', 'creeLe', 'creePar'] },
-  REPONSES: { name: 'Reponses', headers: ['reunionId', 'membreId', 'reponse', 'commentaire', 'repondueLe', 'presence'] },
+  REPONSES: { name: 'Reponses', headers: ['reunionId', 'membreId', 'reponse', 'commentaire', 'repondueLe', 'presence', 'invitesNombre', 'invitesNoms'] },
   RELANCES: { name: 'Relances', headers: ['reunionId', 'membreId', 'etape', 'envoyeLe', 'email'] },
   CONFIG: { name: 'Config', headers: ['cle', 'valeur'] }
 };
@@ -167,6 +168,7 @@ function norm_(h, v) {
 
 function readTable_(def) {
   const s = sheet_(def);
+  if (def === SHEETS.REPONSES) ensureResponseHeaders_(s);
   const last = s.getLastRow();
   if (last < 2) return [];
   const vals = s.getRange(2, 1, last - 1, def.headers.length).getValues();
@@ -178,6 +180,24 @@ function readTable_(def) {
     out.push(o);
   });
   return out;
+}
+
+function ensureResponseHeaders_(s) {
+  const def = SHEETS.REPONSES;
+  const maxColumns = s.getMaxColumns();
+  if (maxColumns < def.headers.length) s.insertColumnsAfter(maxColumns, def.headers.length - maxColumns);
+  const headers = s.getRange(1, 1, 1, def.headers.length).getValues()[0];
+  let changed = false;
+  headers.forEach((value, i) => {
+    if (value === '' || value === null) {
+      if (i < 6) fail_('base_invalide', 'En-têtes de l’onglet Reponses invalides.');
+      headers[i] = def.headers[i];
+      changed = true;
+    } else if (value !== def.headers[i]) {
+      fail_('base_invalide', 'En-têtes de l’onglet Reponses invalides.');
+    }
+  });
+  if (changed) s.getRange(1, 1, 1, def.headers.length).setValues([headers]).setFontWeight('bold');
 }
 
 function toRow_(def, obj) {
@@ -213,6 +233,7 @@ function rewriteTable_(def, objs) {
 function upsertReponses_(changes) {
   const def = SHEETS.REPONSES;
   const s = sheet_(def);
+  ensureResponseHeaders_(s);
   const n = def.headers.length;
   const last = s.getLastRow();
   const rows = last >= 2 ? s.getRange(2, 1, last - 1, n).getValues() : [];
@@ -224,7 +245,9 @@ function upsertReponses_(changes) {
     if (k in idx) {
       r = rows[idx[k]];
     } else {
-      r = [c.reunionId, c.membreId, '', '', '', ''];
+      r = new Array(n).fill('');
+      r[0] = c.reunionId;
+      r[1] = c.membreId;
       idx[k] = rows.length;
       rows.push(r);
     }
@@ -246,6 +269,26 @@ function newId_(prefix) {
 
 function clean_(v, max) {
   return String(v === undefined || v === null ? '' : v).replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, max);
+}
+
+function inviteNames_(response) {
+  return String(response && response.invitesNoms || '')
+    .split(/\r?\n/)
+    .map(name => name.trim())
+    .filter(Boolean)
+    .slice(0, MAX_INVITES);
+}
+
+function cleanInviteNames_(values) {
+  if (values === undefined || values === null) return [];
+  if (!Array.isArray(values)) fail_('donnees_invalides', 'La liste des invités est invalide.');
+  if (values.length > MAX_INVITES) fail_('donnees_invalides', 'Vous pouvez ajouter au maximum 10 invités.');
+  return values.map(value => {
+    if (typeof value !== 'string') fail_('donnees_invalides', 'Chaque invité doit avoir un nom.');
+    const name = clean_(value, 80);
+    if (!name) fail_('donnees_invalides', 'Chaque invité doit avoir un nom.');
+    return name;
+  });
 }
 
 function isTrue_(v) {
@@ -476,6 +519,8 @@ function memberDto_(m) {
 function meetingDto_(m, reps, nbActifs, userId) {
   const ts = meetingTs_(m.date, m.heure);
   const mine = userId ? reps.find(r => r.membreId === userId) : null;
+  const oui = reps.filter(r => r.reponse === 'oui').length;
+  const invites = reps.filter(r => r.reponse === 'oui').reduce((sum, r) => sum + inviteNames_(r).length, 0);
   return {
     id: m.id,
     titre: m.titre,
@@ -487,10 +532,16 @@ function meetingDto_(m, reps, nbActifs, userId) {
     statut: m.statut,
     ts: ts,
     passee: ts + DUREE_REUNION_MS < Date.now(),
-    oui: reps.filter(r => r.reponse === 'oui').length,
+    oui: oui,
     non: reps.filter(r => r.reponse === 'non').length,
+    invites: invites,
+    participantsConfirmes: oui + invites,
     attendus: nbActifs,
-    maReponse: mine && mine.reponse ? { reponse: mine.reponse, commentaire: mine.commentaire } : null
+    maReponse: mine && mine.reponse ? {
+      reponse: mine.reponse,
+      commentaire: mine.commentaire,
+      invites: mine.reponse === 'oui' ? inviteNames_(mine) : []
+    } : null
   };
 }
 
@@ -532,10 +583,20 @@ function actRespond_(req, user) {
   const m = findMeeting_(req.reunionId);
   if (m.statut === 'annulee') fail_('reunion_annulee', 'Cette réunion est annulée.');
   if (meetingTs_(m.date, m.heure) + DUREE_REUNION_MS < Date.now()) fail_('reunion_passee', 'Cette réunion est passée.');
+  const current = readTable_(SHEETS.REPONSES).find(r => r.reunionId === m.id && r.membreId === user.id);
+  const invites = reponse === 'oui'
+    ? (req.invites === undefined ? inviteNames_(current) : cleanInviteNames_(req.invites))
+    : [];
   upsertReponses_([{
     reunionId: m.id,
     membreId: user.id,
-    fields: { reponse: reponse, commentaire: clean_(req.commentaire, 200), repondueLe: nowIso_() }
+    fields: {
+      reponse: reponse,
+      commentaire: clean_(req.commentaire, 200),
+      repondueLe: nowIso_(),
+      invitesNombre: invites.length,
+      invitesNoms: invites.join('\n')
+    }
   }]);
   const g = groupReponses_();
   return { reunion: meetingDto_(m, g[m.id] || [], countActifs_(), user.id) };
@@ -607,6 +668,7 @@ function actMeetingResponses_(req) {
       reponse: r ? r.reponse : '',
       commentaire: r ? r.commentaire : '',
       repondueLe: r ? r.repondueLe : '',
+      invitesNoms: r && r.reponse === 'oui' ? inviteNames_(r) : [],
       presence: r ? r.presence : '',
       derniereRelance: rel || ''
     };
@@ -750,7 +812,11 @@ function actStats_(req) {
     const oui = reps.filter(r => r.reponse === 'oui').length;
     const non = reps.filter(r => r.reponse === 'non').length;
     const pointes = reps.filter(r => r.presence === 'oui' || r.presence === 'non');
-    const presents = pointes.filter(r => r.presence === 'oui').length;
+    const presentsMembres = pointes.filter(r => r.presence === 'oui');
+    const invitesConfirmes = reps.filter(r => r.reponse === 'oui').reduce((sum, r) => sum + inviteNames_(r).length, 0);
+    const invitesPresents = presentsMembres.reduce((sum, r) => sum + inviteNames_(r).length, 0);
+    const presents = presentsMembres.length + invitesPresents;
+    const totalPointes = pointes.length + invitesPresents;
     return {
       id: m.id,
       titre: m.titre,
@@ -759,17 +825,22 @@ function actStats_(req) {
       passee: m.ts + DUREE_REUNION_MS < now.getTime(),
       oui: oui,
       non: non,
+      invitesConfirmes: invitesConfirmes,
+      participantsConfirmes: oui + invitesConfirmes,
+      invitesPresents: invitesPresents,
       sans: Math.max(0, membres.length - oui - non),
       pointee: pointes.length > 0,
       presents: presents,
-      pointes: pointes.length,
-      tauxPresence: pct_(presents, pointes.length),
+      presentsMembres: presentsMembres.length,
+      pointes: totalPointes,
+      pointesMembres: pointes.length,
+      tauxPresence: pct_(presents, totalPointes),
       tauxReponse: pct_(oui + non, membres.length)
     };
   });
 
   const parMembre = membres.map(x => {
-    let pointees = 0, presents = 0, repondues = 0, derniere = '';
+    let pointees = 0, presentsMembres = 0, invites = 0, repondues = 0, derniere = '';
     reunions.forEach(m => {
       const r = (g[m.id] || []).find(y => y.membreId === x.id);
       if (!r) return;
@@ -777,18 +848,21 @@ function actStats_(req) {
       if (r.presence === 'oui' || r.presence === 'non') {
         pointees++;
         if (r.presence === 'oui') {
-          presents++;
+          presentsMembres++;
+          invites += inviteNames_(r).length;
           if (m.date > derniere) derniere = m.date;
         }
       }
     });
+    const presents = presentsMembres + invites;
     return {
       id: x.id,
       nom: x.nom,
       prenom: x.prenom,
       pointees: pointees,
       presents: presents,
-      tauxPresence: pct_(presents, pointees),
+      invites: invites,
+      tauxPresence: pct_(presents, pointees + invites),
       tauxReponse: pct_(repondues, reunions.length),
       dernierePresence: derniere
     };
@@ -806,6 +880,7 @@ function actStats_(req) {
   const pointees = parReunion.filter(r => r.pointee);
   const sommeP = pointees.reduce((s, r) => s + r.presents, 0);
   const sommeT = pointees.reduce((s, r) => s + r.pointes, 0);
+  const sommeInvites = pointees.reduce((s, r) => s + r.invitesPresents, 0);
   const aVenir = parReunion.filter(r => !r.passee);
   const prochaine = aVenir.length ? aVenir[0] : null;
 
@@ -818,6 +893,7 @@ function actStats_(req) {
       reunions: reunions.length,
       reunionsPointees: pointees.length,
       tauxPresence: pct_(sommeP, sommeT),
+      invitesPresents: sommeInvites,
       tauxReponseProchaine: prochaine ? prochaine.tauxReponse : null
     },
     prochaine: prochaine,
@@ -851,14 +927,19 @@ function mailLayout_(cfg, intro, details, cta) {
   return '<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#1c2536">' +
     '<div style="background:#17458f;color:#fff;padding:16px 20px;border-radius:10px 10px 0 0;font-size:18px;font-weight:700">' + esc_(cfg.CLUB_NOM) + '</div>' +
     '<div style="border:1px solid #dde3ee;border-top:0;padding:20px;border-radius:0 0 10px 10px">' + intro + details + lien +
-    '<p style="color:#6b778c;font-size:12px;margin-top:24px">Message automatique de RotaryConnect.</p></div></div>';
+    '<p style="color:#6b778c;font-size:12px;margin-top:24px">Message automatique de RotaryConnect. Ne pas répondre.</p></div></div>';
 }
 
 function meetingDetails_(m) {
   return '<div style="background:#f4f7fc;border-left:4px solid #f7a81b;padding:12px 16px;margin:16px 0;border-radius:4px">' +
     '<strong>' + esc_(m.titre) + '</strong><br>' +
     esc_(dateFr_(m.date)) + ' à ' + esc_(heureFr_(m.heure)) +
-    (m.lieu ? '<br>' + esc_(m.lieu) : '') + '</div>';
+    (m.lieu ? '<br>' + esc_(m.lieu) : '') +
+    (m.description ? '<br><br><strong>Description :</strong><br>' + esc_(m.description) : '') + '</div>';
+}
+
+function meetingDescriptionText_(m) {
+  return m.description ? '\n\nDescription :\n' + m.description : '';
 }
 
 function activeMembersWithEmail_() {
@@ -869,7 +950,7 @@ function mailMeeting_(m, kind) {
   const cfg = getConfig_();
   const titres = { nouvelle: 'Nouvelle réunion', modifiee: 'Réunion modifiée', annulee: 'Réunion annulée' };
   const phrases = {
-    nouvelle: 'Une nouvelle réunion vient d\'être programmée. Merci de confirmer votre présence.',
+    nouvelle: 'Une nouvelle réunion vient d\'être programmée. Merci de confirmer votre présence en vous connectant à l\'application RotaryConnect.',
     modifiee: 'Les informations de cette réunion ont changé. Merci de vérifier votre réponse.',
     annulee: 'Cette réunion est annulée.'
   };
@@ -877,7 +958,7 @@ function mailMeeting_(m, kind) {
   activeMembersWithEmail_().forEach(x => {
     const intro = '<p>Bonjour ' + esc_(x.prenom) + ',</p><p>' + phrases[kind] + '</p>';
     const subject = '[' + cfg.CLUB_NOM + '] ' + titres[kind] + ' : ' + m.titre + ' – ' + dateFr_(m.date);
-    const text = 'Bonjour ' + x.prenom + ',\n' + phrases[kind] + '\n' + m.titre + ' – ' + dateFr_(m.date) + ' à ' + heureFr_(m.heure) + (cfg.URL_APP ? '\n' + cfg.URL_APP : '');
+    const text = 'Bonjour ' + x.prenom + ',\n' + phrases[kind] + '\n' + m.titre + ' – ' + dateFr_(m.date) + ' à ' + heureFr_(m.heure) + meetingDescriptionText_(m) + (cfg.URL_APP ? '\n' + cfg.URL_APP : '');
     if (sendMail_(x.email, subject, mailLayout_(cfg, intro, meetingDetails_(m), kind === 'annulee' ? 'Ouvrir RotaryConnect' : 'Répondre'), text)) n++;
   });
   return n;
@@ -901,7 +982,7 @@ function libelleDelai_(jours) {
 function mailRelance_(x, m, jours, cfg) {
   const intro = '<p>Bonjour ' + esc_(x.prenom) + ',</p><p>Vous n\'avez pas encore indiqué si vous serez présent(e) à la réunion ' +
     esc_(libelleDelai_(jours)) + '. Merci de répondre en un clic :</p>';
-  const text = 'Bonjour ' + x.prenom + ',\nMerci de confirmer votre présence : ' + m.titre + ' – ' + dateFr_(m.date) + ' à ' + heureFr_(m.heure) + (cfg.URL_APP ? '\n' + cfg.URL_APP : '');
+  const text = 'Bonjour ' + x.prenom + ',\nMerci de confirmer votre présence : ' + m.titre + ' – ' + dateFr_(m.date) + ' à ' + heureFr_(m.heure) + meetingDescriptionText_(m) + (cfg.URL_APP ? '\n' + cfg.URL_APP : '');
   return sendMail_(x.email, '[' + cfg.CLUB_NOM + '] Rappel : confirmez votre présence – ' + m.titre, mailLayout_(cfg, intro, meetingDetails_(m), 'Confirmer ma présence'), text);
 }
 
