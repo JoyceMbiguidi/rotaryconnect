@@ -179,7 +179,6 @@ function ensureRows_(s, def, needed) {
   if (needed <= max) return;
   const extra = needed - max + 200;
   s.insertRowsAfter(max, extra);
-  s.getRange(max + 1, 1, extra, def.headers.length).setNumberFormat('@');
 }
 
 function appendRows_(def, objs) {
@@ -990,7 +989,6 @@ function setup() {
     const def = SHEETS[k];
     let s = ss.getSheetByName(def.name);
     if (!s) s = ss.insertSheet(def.name);
-    s.getRange(1, 1, s.getMaxRows(), def.headers.length).setNumberFormat('@');
     s.getRange(1, 1, 1, def.headers.length).setValues([def.headers]).setFontWeight('bold');
     s.setFrozenRows(1);
   });
