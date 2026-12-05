@@ -63,10 +63,10 @@ le mode démo. Le dépôt Pages cible doit publier sa branche `gh-pages` à la r
    exécutez `setup()` et autorisez les accès. Cela initialise le Sheet et le déclencheur de relances sous le bon compte.
 3. Créez un déploiement initial **Application Web** (exécuter en tant que vous, accès tout le monde). Notez son URL
    `/exec`, son ID de script et l'ID du déploiement. Ce déploiement stable sera mis à jour par le workflow.
-4. Créez les environnements GitHub `test` et `production` dans **Settings > Environments**. Ajoutez à chacun les
-   variables `SCRIPT_ID`, `DEPLOYMENT_ID`, `API_URL` et `PAGES_REPOSITORY` (`propriétaire/dépôt-pages`).
-   Ajoutez les secrets `CLASP_CREDENTIALS` (fichier JSON `.clasprc.json` obtenu par `clasp login` sous le Gmail
-   correspondant) et `PAGES_DEPLOY_TOKEN` (jeton avec accès en écriture au dépôt Pages cible).
+4. Créez les environnements GitHub `test` et `production` dans **Settings > Environments**. Dans chacun, le workflow
+   accepte `SCRIPT_ID`, `DEPLOYMENT_ID`, `API_URL` et `PAGES_REPOSITORY` (`propriétaire/dépôt-pages`) comme secrets
+   ou variables d'environnement. Ajoutez aussi les secrets `CLASP_CREDENTIALS` (fichier JSON `.clasprc.json` obtenu
+   par `clasp login` sous le Gmail correspondant) et `PAGES_DEPLOY_TOKEN` (jeton avec accès en écriture au dépôt Pages).
 5. Activez Pages sur chacun des dépôts cibles, depuis `gh-pages` / racine. Configurez une approbation requise
    pour l’environnement `production`, puis poussez sur `dev` ou `master`.
 

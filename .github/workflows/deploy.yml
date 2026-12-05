@@ -5,6 +5,7 @@ on:
     branches:
       - dev
       - master
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -21,39 +22,39 @@ jobs:
       name: ${{ github.ref_name == 'master' && 'production' || 'test' }}
     steps:
       - name: Checkout source
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-
-      - name: Install clasp
-        run: npm install --global @google/clasp
+        uses: actions/checkout@v5
 
       - name: Configure deployment
         env:
           CLASP_CREDENTIALS: ${{ secrets.CLASP_CREDENTIALS }}
           PAGES_DEPLOY_TOKEN: ${{ secrets.PAGES_DEPLOY_TOKEN }}
-          SCRIPT_ID: ${{ vars.SCRIPT_ID }}
-          DEPLOYMENT_ID: ${{ vars.DEPLOYMENT_ID }}
-          API_URL: ${{ vars.API_URL }}
-          PAGES_REPOSITORY: ${{ vars.PAGES_REPOSITORY }}
+          SCRIPT_ID: ${{ secrets.SCRIPT_ID || vars.SCRIPT_ID }}
+          DEPLOYMENT_ID: ${{ secrets.DEPLOYMENT_ID || vars.DEPLOYMENT_ID }}
+          API_URL: ${{ secrets.API_URL || vars.API_URL }}
+          PAGES_REPOSITORY: ${{ secrets.PAGES_REPOSITORY || vars.PAGES_REPOSITORY }}
         run: |
           set -euo pipefail
           : "${CLASP_CREDENTIALS:?Set the CLASP_CREDENTIALS secret for this environment}"
           : "${PAGES_DEPLOY_TOKEN:?Set the PAGES_DEPLOY_TOKEN secret for this environment}"
-          : "${SCRIPT_ID:?Set the SCRIPT_ID variable for this environment}"
-          : "${DEPLOYMENT_ID:?Set the DEPLOYMENT_ID variable for this environment}"
-          : "${API_URL:?Set the API_URL variable for this environment}"
-          : "${PAGES_REPOSITORY:?Set the PAGES_REPOSITORY variable for this environment}"
+          : "${SCRIPT_ID:?Set SCRIPT_ID as a secret or variable for this environment}"
+          : "${DEPLOYMENT_ID:?Set DEPLOYMENT_ID as a secret or variable for this environment}"
+          : "${API_URL:?Set API_URL as a secret or variable for this environment}"
+          : "${PAGES_REPOSITORY:?Set PAGES_REPOSITORY as a secret or variable for this environment}"
           printf '%s' "$CLASP_CREDENTIALS" > "$HOME/.clasprc.json"
           chmod 600 "$HOME/.clasprc.json"
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Install clasp
+        run: npm install --global @google/clasp
+
       - name: Push and deploy Apps Script
         env:
-          SCRIPT_ID: ${{ vars.SCRIPT_ID }}
-          DEPLOYMENT_ID: ${{ vars.DEPLOYMENT_ID }}
+          SCRIPT_ID: ${{ secrets.SCRIPT_ID || vars.SCRIPT_ID }}
+          DEPLOYMENT_ID: ${{ secrets.DEPLOYMENT_ID || vars.DEPLOYMENT_ID }}
         run: |
           set -euo pipefail
           gas_dir="$RUNNER_TEMP/gas"
@@ -68,7 +69,7 @@ jobs:
 
       - name: Prepare frontend
         env:
-          API_URL: ${{ vars.API_URL }}
+          API_URL: ${{ secrets.API_URL || vars.API_URL }}
         run: |
           set -euo pipefail
           mkdir -p dist
@@ -92,6 +93,6 @@ jobs:
         uses: peaceiris/actions-gh-pages@v4
         with:
           personal_token: ${{ secrets.PAGES_DEPLOY_TOKEN }}
-          external_repository: ${{ vars.PAGES_REPOSITORY }}
+          external_repository: ${{ secrets.PAGES_REPOSITORY || vars.PAGES_REPOSITORY }}
           publish_branch: gh-pages
           publish_dir: ./dist
