@@ -41,56 +41,43 @@ npx serve .                  # Node.js
 php -S localhost:8080        # PHP
 ```
 
-### Version Astro (SSR + API routes + GAS proxy)
+## Déploiement automatisé
 
-Une version full-stack a été créée avec **Astro** dans le dossier `../rotaryconnect-web/`. Elle offre :
-- **SSR (Server-Side Rendering)** : pages dynamiques avec authentification
-- **API routes native** : proxy vers GAS sans CORS
-- **Comptes de test intégrés** : pour tester localement sans GAS
+Le workflow [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) déploie à chaque push :
 
-Lancer le serveur dev :
+| Branche | Environnement GitHub | Compte Google propriétaire | Frontend |
+|---|---|---|---|
+| `dev` | `test` | Gmail du développeur | dépôt Pages de test |
+| `master` | `production` | Gmail du Rotary Club | dépôt Pages de production |
 
-```bash
-cd ../rotaryconnect-web
-npm install
-npm run dev
-```
+Chaque environnement possède son propre Sheet, projet Apps Script, URL API et site Pages. La valeur de `API_URL`
+est injectée dans une copie du frontend pendant le workflow ; `js/config.js` reste vide en local pour conserver
+le mode démo. Le dépôt Pages cible doit publier sa branche `gh-pages` à la racine.
 
-Accès : `http://localhost:4322`
+### Initialisation (une seule fois par environnement)
 
-Comptes de test (mode dev uniquement) :
-- `secretaire` / `pass1234`
-- `member` / `pass1234`
-- `president` / `pass1234`
+1. Sous le Gmail correspondant, créez un Sheet, ouvrez **Extensions > Apps Script** et activez l'API Apps Script
+   dans les paramètres de l'utilisateur (`script.google.com/home/usersettings`).
+2. Dans les propriétés du script, définissez `SPREADSHEET_ID` avec l'ID de ce Sheet. Installez
+   [apps-script/Code.gs](apps-script/Code.gs) et [apps-script/appsscript.json](apps-script/appsscript.json),
+   exécutez `setup()` et autorisez les accès. Cela initialise le Sheet et le déclencheur de relances sous le bon compte.
+3. Créez un déploiement initial **Application Web** (exécuter en tant que vous, accès tout le monde). Notez son URL
+   `/exec`, son ID de script et l'ID du déploiement. Ce déploiement stable sera mis à jour par le workflow.
+4. Créez les environnements GitHub `test` et `production` dans **Settings > Environments**. Ajoutez à chacun les
+   variables `SCRIPT_ID`, `DEPLOYMENT_ID`, `API_URL` et `PAGES_REPOSITORY` (`propriétaire/dépôt-pages`).
+   Ajoutez les secrets `CLASP_CREDENTIALS` (fichier JSON `.clasprc.json` obtenu par `clasp login` sous le Gmail
+   correspondant) et `PAGES_DEPLOY_TOKEN` (jeton avec accès en écriture au dépôt Pages cible).
+5. Activez Pages sur chacun des dépôts cibles, depuis `gh-pages` / racine. Configurez une approbation requise
+   pour l’environnement `production`, puis poussez sur `dev` ou `master`.
 
-Pour repartir d'un état vierge, videz le `localStorage` du navigateur (DevTools > Application > Local Storage) ou
-ouvrez la page en navigation privée.
+Le mot de passe provisoire du compte `secretaire` créé par `setup()` apparaît dans le journal Apps Script :
+transmettez-le de manière sûre et changez-le à la première connexion. Renseignez aussi `URL_APP` dans l'onglet
+`Config` de chaque Sheet avec l'URL du site Pages correspondant.
 
-## Mise en production
+> Les jetons OAuth et Pages restent dans les secrets GitHub, jamais dans le dépôt. L'accès « tout le monde » concerne
+> l'URL de l'API ; les données restent protégées par l'authentification de l'application.
 
-### 1. Google Sheet + Apps Script
-
-1. Créez un Google Sheet vide (par ex. « RotaryConnect – données »).
-2. **Extensions > Apps Script**. Remplacez le contenu de `Code.gs` par [apps-script/Code.gs](apps-script/Code.gs).
-3. (Facultatif) **Paramètres du projet > Afficher « appsscript.json »** et reprenez [apps-script/appsscript.json](apps-script/appsscript.json) (fuseau horaire, autorisations).
-4. Sélectionnez la fonction **`setup`** et cliquez sur **Exécuter**. Autorisez l'accès.
-   Elle crée les onglets, la configuration, le secret de session, le déclencheur quotidien des relances, et un compte
-   `secretaire`. Son **mot de passe provisoire** s'affiche dans le journal d'exécution (à changer à la première connexion).
-5. **Déployer > Nouveau déploiement > Application Web** : *Exécuter en tant que* **moi**, *Qui a accès* **Tout le monde**.
-   Copiez l'URL (`https://script.google.com/macros/s/…/exec`).
-
-> L'accès « Tout le monde » concerne l'URL de l'API ; les données restent protégées par l'identifiant / mot de passe
-> (mots de passe hachés et salés, jeton de session signé HMAC valable 7 jours, blocage 15 min après 5 échecs).
-> Après toute modification de `Code.gs`, créez une **nouvelle version** du déploiement.
-
-### 2. GitHub Pages
-
-1. Dans `js/config.js`, renseignez `API_URL` avec l'URL du déploiement.
-2. Poussez le dossier sur un dépôt GitHub, puis **Settings > Pages > Deploy from a branch** (`main`, dossier `/ (root)`).
-3. L'application est disponible sur `https://<utilisateur>.github.io/<dépôt>/`.
-4. Dans l'onglet `Config` du Sheet, renseignez `URL_APP` avec cette adresse : elle figure dans les boutons des e-mails.
-
-### 3. Installation sur smartphone
+### Installation sur smartphone
 
 - **Android / Chrome** : bouton « Installer l'application » (ou menu ⋮ > *Installer l'application*).
 - **iPhone / Safari** : **Partager > Sur l'écran d'accueil**.
